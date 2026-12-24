@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { readCleanEnv } from "@/lib/env";
-import { LlmProviderError } from "@/lib/llm/geminiProvider";
 import {
   GenerateStructuredJsonOptions,
   LlmProvider,
+  LlmProviderError,
 } from "@/lib/llm/provider";
 import { zodToJsonSchema } from "@/lib/llm/zodToJsonSchema";
 
@@ -13,12 +13,14 @@ export class OpenAiLlmProvider implements LlmProvider {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly rateLimitBackoffMs: number;
+  private readonly defaultTimeoutMs: number;
 
   constructor(options?: {
     apiKey?: string;
     modelName?: string;
     baseUrl?: string;
     rateLimitBackoffMs?: number;
+    timeoutMs?: number;
   }) {
     if (typeof window !== "undefined") {
       throw new Error("OpenAiLlmProvider must only run on the server.");
@@ -39,6 +41,7 @@ export class OpenAiLlmProvider implements LlmProvider {
       "https://api.openai.com/v1"
     ).replace(/\/+$/, "");
     this.rateLimitBackoffMs = options?.rateLimitBackoffMs ?? 3000;
+    this.defaultTimeoutMs = options?.timeoutMs ?? 25000;
   }
 
   private async invokeModel<T>(
@@ -195,7 +198,7 @@ export class OpenAiLlmProvider implements LlmProvider {
     options?: GenerateStructuredJsonOptions
   ): Promise<T> {
     const jsonSchema = zodToJsonSchema(schema);
-    const timeoutMs = options?.timeoutMs ?? 45000;
+    const timeoutMs = options?.timeoutMs ?? this.defaultTimeoutMs;
     const userContent =
       typeof userPayload === "string"
         ? userPayload

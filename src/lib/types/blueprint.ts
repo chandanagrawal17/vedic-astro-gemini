@@ -52,6 +52,14 @@ export type EntryHook =
 
 export type UnlockSource = "beta_free" | "beta_code" | "stripe";
 
+export type UnlockTier =
+  | "one_time_19"
+  | "annual_39"
+  | "one_time_999"
+  | "forecast_monthly_599";
+
+export type PaymentMode = "beta" | "stripe";
+
 export type FunnelEventName =
   | "landing_view"
   | "onboarding_started"
@@ -65,6 +73,10 @@ export type FunnelEventName =
   | "paywall_viewed"
   | "paywall_cta_clicked"
   | "beta_unlocked"
+  | "stripe_checkout_started"
+  | "stripe_unlocked"
+  | "forecast_subscription_activated"
+  | "reflection_saved"
   | "brag_card_shared"
   | "birth_time_upgraded"
   | "daily_command_viewed"
@@ -293,8 +305,11 @@ export interface BlueprintSession {
   confirmedFlashpointIds?: string[];
   savedAlternativeLanes?: string[];
   isUnlocked: boolean;
-  unlockTier: "one_time_19" | "annual_39" | null;
+  unlockTier: UnlockTier | null;
   karmaSubscriptionActive?: boolean;
+  forecastSubscriptionActive?: boolean;
+  refreshCount?: number;
+  paymentMode?: PaymentMode;
   unlockSource?: UnlockSource | null;
   unlockedAt?: string | null;
   entryHook?: EntryHook | null;

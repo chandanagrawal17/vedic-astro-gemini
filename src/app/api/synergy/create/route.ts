@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { enforceRateLimit } from "@/lib/rateLimit";
+import { enforceRateLimitAsync } from "@/lib/rateLimit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   createSynergyInviteLink,
@@ -17,7 +17,7 @@ const CreateSynergySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, {
+  const rateLimited = await enforceRateLimitAsync(req, {
     namespace: "synergy_create",
     limit: 20,
     windowMs: 60 * 60 * 1000,

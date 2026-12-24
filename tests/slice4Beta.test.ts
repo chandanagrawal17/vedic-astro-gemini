@@ -7,7 +7,6 @@ import {
   buildBlueprintUnlockedEmail,
   sendBlueprintEmail,
 } from "@/lib/email/resend";
-import { BlueprintGuardrailError } from "@/lib/llm/guardrails";
 import type { LlmProvider } from "@/lib/llm/provider";
 import {
   FIRST_NAME_PLACEHOLDER,

@@ -797,11 +797,17 @@ function scanForward12Months(
       type: "groundedShift",
       tags: ["seriousLongTermReadinessClicksIn", "higherStayingPowerConnections", "clarityOverMixedSignals"],
     },
+    {
+      offset: 285,
+      dur: 55,
+      type: "groundedShift",
+      tags: ["seriousLongTermReadinessClicksIn", "higherStayingPowerConnections", "clarityOverMixedSignals"],
+    },
   ];
 
   for (const fb of fallbacks) {
     if (selected.length >= 3) break;
-    if (usedTypes.has(fb.type)) continue;
+    if (usedTypes.has(fb.type) && selected.length >= 2 && fb.offset <= 205) continue;
     const s = addDays(start, fb.offset);
     const e = addDays(s, fb.dur);
     if (!overlapsExisting({ start: s, end: e })) {

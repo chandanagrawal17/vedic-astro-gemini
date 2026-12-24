@@ -70,10 +70,12 @@ export interface BlueprintCacheRow {
   accuracy_feedback: HardResetFeedback | null;
   model_version: string | null;
   is_paid: boolean;
-  unlock_tier: "one_time_19" | "annual_39" | null;
+  unlock_tier: "one_time_19" | "annual_39" | "one_time_999" | "forecast_monthly_599" | null;
   unlock_source?: UnlockSource | null;
   unlocked_at?: string | null;
   unlocked_email_sent_at?: string | null;
+  forecast_subscription_active?: boolean | null;
+  refresh_count?: number | null;
   entry_hook?: EntryHook | null;
   utm_source?: string | null;
   created_at: string;
@@ -164,7 +166,7 @@ export function computeBirthInputHash(input: {
   return createHash("sha256").update(canonical).digest("hex");
 }
 
-export const BLUEPRINT_ENGINE_VERSION = `v4_hr_career_rel_${RULE_MATCHER_VERSION}`;
+export const BLUEPRINT_ENGINE_VERSION = `v5_hr_career_rel_${RULE_MATCHER_VERSION}`;
 
 function normalizeStatusForHash(status: string): string {
   switch (status.trim().toLowerCase()) {
@@ -294,19 +296,20 @@ export async function evaluateEmailCacheState(params: {
     normalizedEmail
   );
 
-  const isVerifiedBetaRefresh = Boolean(
+  const isVerifiedPaidRefresh = Boolean(
     params.intent === "birth_time_upgrade" &&
       params.sessionToken &&
       chart &&
       params.sessionToken === chart.session_token &&
       (blueprint?.unlock_source === "beta_free" ||
-        blueprint?.unlock_source === "beta_code")
+        blueprint?.unlock_source === "beta_code" ||
+        blueprint?.unlock_source === "stripe")
   );
 
   // Paid Account Privacy Guardrail
   if (
     blueprint?.is_paid === true &&
-    !isVerifiedBetaRefresh &&
+    !isVerifiedPaidRefresh &&
     !isAuthorizedForExistingRecord({
       chartUserId: chart?.user_id,
       blueprintUserId: blueprint.user_id,

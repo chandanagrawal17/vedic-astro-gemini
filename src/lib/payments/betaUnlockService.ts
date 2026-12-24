@@ -16,7 +16,7 @@ import {
 } from "@/lib/payments/provider";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { BlueprintServiceError } from "@/lib/supabase/blueprintSession";
-import { EntryHook, UnlockSource } from "@/lib/types/blueprint";
+import { EntryHook, UnlockSource, UnlockTier } from "@/lib/types/blueprint";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +26,7 @@ export interface PerformBetaUnlockParams {
   sessionToken?: string | null;
   email?: string | null;
   inviteCode?: string | null;
-  unlockTier?: "one_time_19" | "annual_39";
+  unlockTier?: UnlockTier;
   userId?: string | null;
   userEmail?: string | null;
   origin?: string;
@@ -132,8 +132,9 @@ export async function performBetaUnlock(
   }
 
   const paymentProvider = getPaymentProvider(admin);
+  const resolvedTier: UnlockTier = params.unlockTier ?? "one_time_999";
   const unlockResult = await paymentProvider.unlockBlueprint(chart.id, source, {
-    unlockTier: params.unlockTier ?? "one_time_19",
+    unlockTier: resolvedTier,
   });
 
   const recipientEmail = recordEmail ?? suppliedEmail ?? authEmail;
@@ -146,7 +147,7 @@ export async function performBetaUnlock(
       entryHook: bp.entry_hook,
       metadata: {
         unlock_source: unlockResult.unlockSource,
-        unlock_tier: params.unlockTier ?? "one_time_19",
+        unlock_tier: resolvedTier,
       },
       admin,
     });

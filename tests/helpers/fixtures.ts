@@ -80,11 +80,11 @@ export function makeRawAstroBundle(options?: {
       response: {
         antardashas: [
           ["Moon/Moon", "Moon/Mars", "Moon/Rahu"],
-          ["Mars/Mars", "Mars/Rahu", "Mars/Jupiter", "Mars/Saturn"],
+          ["Mars/Mars", "Mars/Rahu", "Mars/Jupiter", "Rahu/Rahu", "Rahu/Jupiter"],
         ],
         antardasha_order: [
           ["17/07/2010", "17/02/2011", "17/08/2012"],
-          ["12/02/2020", "01/03/2021", "05/02/2022", "15/03/2023"],
+          ["12/02/2020", "01/03/2023", "01/04/2025", "15/02/2027", "01/10/2029"],
         ],
       },
     },

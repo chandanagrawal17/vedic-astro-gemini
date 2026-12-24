@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { PostHogProvider } from "@/components/analytics/PostHogProvider";
 import "./globals.css";
 
 const siteTitle = "Personal Blueprint — Know Your Patterns. Own Your Life.";
@@ -57,7 +58,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className="min-h-screen bg-[#0D0907] text-[#FDF6EE] antialiased selection:bg-[#FF6B2B]/30 selection:text-[#FDF6EE]">
-        {children}
+        <PostHogProvider>{children}</PostHogProvider>
       </body>
     </html>
   );

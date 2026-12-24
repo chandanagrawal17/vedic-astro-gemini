@@ -264,3 +264,54 @@ test("blueprintSession caches LLM output and strictly strips full_blueprint_json
     else env.NODE_ENV = prevNodeEnv;
   }
 });
+
+test("synthesizeBlueprint drops surplus unanchored LLM windows without failing paid_date_fidelity", async () => {
+  const chart = makeChartBundleResult("exact");
+  const payload = makeCleanBlueprintPayload("married");
+  // Emit 4 career and 4 relationship windows (more than telemetry produces) with bogus extra dates
+  payload.full_blueprint_json.career.next12Months.tightMonthlyWindows.push({
+    id: "cw_99",
+    monthRange: "Nov – Dec 2028",
+    windowTitle: "Extra Hallucinated Window",
+    practicalGuidance:
+      "Keep steady daily routines and confirm written scope before committing to major new projects.",
+  });
+  payload.full_blueprint_json.relationship.next12Months.tightMonthlyWindows.push({
+    id: "rw_99",
+    monthRange: "Nov – Dec 2028",
+    windowTitle: "Extra Hallucinated Window",
+    practicalGuidance:
+      "Slow down evening check-ins and choose honest curiosity over keeping score on small errands.",
+  });
+  const { provider } = makeStubLlmProvider([payload]);
+
+  const result = await synthesizeBlueprint(
+    {
+      normalizedChart: chart.normalizedChartJson,
+      profile: {
+        firstName: "Avery",
+        relationshipStatus: "married",
+        careerMode: "employed_hybrid",
+        careerField: "Product Engineering",
+      },
+      referenceDate: new Date("2026-12-23T12:00:00Z"),
+    },
+    provider
+  );
+
+  assert.equal(result.repairedAfterAudit, false);
+  assert.equal(result.llmCallsMade, 1);
+  assert.ok(
+    result.payload.full_blueprint_json.career.next12Months.tightMonthlyWindows.length <= 3
+  );
+  assert.ok(
+    result.payload.full_blueprint_json.career.next12Months.tightMonthlyWindows.every(
+      (w) => w.monthRange !== "Nov – Dec 2028"
+    )
+  );
+  assert.ok(
+    result.payload.full_blueprint_json.relationship.next12Months.tightMonthlyWindows.every(
+      (w) => w.monthRange !== "Nov – Dec 2028"
+    )
+  );
+});

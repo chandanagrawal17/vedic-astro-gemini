@@ -21,13 +21,20 @@ import {
   CareerMode,
   EntryHook,
   HardResetFeedback,
+  HookKey,
   LoveAccuracyFeedback,
   OnboardingInput,
+  PaymentMode,
+  ReflectionNote,
   RelationshipStatus,
   UnlockSource,
+  UnlockTier,
 } from "@/lib/types/blueprint";
 import { readCleanEnv } from "@/lib/env";
-import { normalizeEntryHook } from "@/lib/funnel/events";
+import { logFunnelEvent, normalizeEntryHook } from "@/lib/funnel/events";
+import { getPaymentMode, isForecastTier } from "@/lib/payments/provider";
+
+export const MAX_FREE_BIRTH_TIME_REFRESHES = 2;
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,10 +107,12 @@ interface BlueprintDbRow {
   relationship_hook_engine_version?: string | null;
   model_version: string | null;
   is_paid: boolean;
-  unlock_tier: "one_time_19" | "annual_39" | null;
+  unlock_tier: UnlockTier | null;
   unlock_source?: UnlockSource | null;
   unlocked_at?: string | null;
   unlocked_email_sent_at?: string | null;
+  forecast_subscription_active?: boolean | null;
+  refresh_count?: number | null;
   entry_hook?: EntryHook | null;
   utm_source?: string | null;
   created_at: string;
@@ -122,7 +131,10 @@ export interface BlueprintApiResponse {
   moonBoundaryFlag: boolean;
   isPaid: boolean;
   isUnlocked: boolean;
-  unlockTier: "one_time_19" | "annual_39" | null;
+  unlockTier: UnlockTier | null;
+  forecastSubscriptionActive: boolean;
+  refreshCount: number;
+  paymentMode: PaymentMode;
   unlockSource: UnlockSource | null;
   unlockedAt: string | null;
   entryHook: EntryHook | null;
@@ -236,6 +248,9 @@ function formatSanitizedResponse(params: {
 }): BlueprintApiResponse {
   const { bp, chart, input, cached, llmCallsMade } = params;
   const isUnlocked = Boolean(bp.is_paid) || isDevUnlockPreviewEnabled();
+  const forecastSubscriptionActive =
+    Boolean(bp.forecast_subscription_active) ||
+    (isUnlocked && isForecastTier(bp.unlock_tier));
 
   return {
     blueprintId: bp.id,
@@ -251,6 +266,9 @@ function formatSanitizedResponse(params: {
     isPaid: Boolean(bp.is_paid),
     isUnlocked,
     unlockTier: bp.unlock_tier,
+    forecastSubscriptionActive,
+    refreshCount: Number(bp.refresh_count ?? 0),
+    paymentMode: getPaymentMode(),
     unlockSource: bp.unlock_source ?? null,
     unlockedAt: bp.unlocked_at ?? null,
     entryHook: bp.entry_hook ?? null,
@@ -371,19 +389,20 @@ export async function synthesizeAndPersistBlueprint(params: {
 
   if (existingErr) assertDbError(existingErr);
 
-  const isVerifiedBetaRefresh = Boolean(
+  const isVerifiedPaidRefresh = Boolean(
     params.intent === "birth_time_upgrade" &&
       params.sessionToken &&
       params.sessionToken === chart.session_token &&
       (existingBp?.unlock_source === "beta_free" ||
-        existingBp?.unlock_source === "beta_code")
+        existingBp?.unlock_source === "beta_code" ||
+        existingBp?.unlock_source === "stripe")
   );
 
   // Paid Account Privacy Guardrail: never overwrite or leak paid blueprint to unauthenticated callers
   if (
     existingBp?.is_paid === true &&
     !params.allowOwnedRefresh &&
-    !isVerifiedBetaRefresh &&
+    !isVerifiedPaidRefresh &&
     !isAuthorizedForExistingRecord({
       chartUserId: chart.user_id,
       blueprintUserId: existingBp.user_id,
@@ -418,6 +437,18 @@ export async function synthesizeAndPersistBlueprint(params: {
   }
 
   assertOwnership(chart, params.userId, params.sessionToken, params.userEmail);
+
+  // Enforce PRD free birth-time refresh cap (max 2 refreshes per Blueprint)
+  if (
+    params.intent === "birth_time_upgrade" &&
+    existingBp &&
+    Number(existingBp.refresh_count ?? 0) >= MAX_FREE_BIRTH_TIME_REFRESHES
+  ) {
+    throw new BlueprintServiceError(
+      `You have already used your ${MAX_FREE_BIRTH_TIME_REFRESHES} free exact birth-time refreshes for this Blueprint.`,
+      429
+    );
+  }
 
   const profile = await resolveProfileContext(chart, params.profileOverride, admin);
   const newContextHash = computeContextHash(profile);
@@ -504,6 +535,11 @@ export async function synthesizeAndPersistBlueprint(params: {
   let savedBp: BlueprintDbRow | null = null;
 
   if (existingBp) {
+    const nextRefreshCount =
+      params.intent === "birth_time_upgrade"
+        ? Number(existingBp.refresh_count ?? 0) + 1
+        : Number(existingBp.refresh_count ?? 0);
+
     const { data: updatedBp, error: updateErr } = await admin
       .from("blueprints")
       .update({
@@ -516,6 +552,7 @@ export async function synthesizeAndPersistBlueprint(params: {
         hard_reset_engine_version: "v2_tiered_yearly_to_monthly",
         career_hook_engine_version: "v2_friendly_mentor_tiered",
         relationship_hook_engine_version: "v2_lovable_single_branch",
+        refresh_count: nextRefreshCount,
         entry_hook: existingBp.entry_hook ?? resolvedEntryHook,
         utm_source: existingBp.utm_source ?? resolvedUtmSource,
       })
@@ -597,7 +634,9 @@ export async function getBlueprintById(params: {
   const profile = await resolveProfileContext(chart, undefined, admin);
   const expectedContextHash = computeContextHash(profile);
   const hasLlmConfigured = Boolean(
-    params.llmProvider || readCleanEnv("GEMINI_API_KEY")
+    params.llmProvider ||
+      readCleanEnv("GEMINI_API_KEY") ||
+      readCleanEnv("OPENAI_API_KEY")
   );
 
   // If this cached blueprint was synthesized under an older prompt/rulebook version,
@@ -870,4 +909,171 @@ export async function updateRelationshipStatusAndResynthesize(params: {
     cached: false,
     llmCallsMade: relResult.llmCallsMade,
   });
+}
+
+interface ReflectionDbRow {
+  id: string;
+  chart_id: string;
+  user_id: string | null;
+  hook_key: HookKey;
+  note_text: string;
+  created_at: string;
+}
+
+export async function listBlueprintReflections(params: {
+  chartIdOrToken: string;
+  userId?: string | null;
+  userEmail?: string | null;
+  sessionToken?: string | null;
+  admin?: SupabaseAdminLike;
+}): Promise<ReflectionNote[]> {
+  const admin = params.admin ?? getSupabaseAdminClient();
+  const chart = await findNatalChart(params.chartIdOrToken, admin);
+  if (!chart) {
+    throw new BlueprintServiceError("Blueprint chart not found.", 404);
+  }
+
+  assertOwnership(chart, params.userId, params.sessionToken, params.userEmail);
+
+  const { data, error } = await admin
+    .from("blueprint_reflections")
+    .select("id, chart_id, user_id, hook_key, note_text, created_at")
+    .eq("chart_id", chart.id)
+    .limit(100);
+
+  if (error) assertDbError(error);
+
+  const rows = ((data as ReflectionDbRow[] | null) ?? []).sort((a, b) =>
+    String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""))
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    hookKey: row.hook_key,
+    noteText: row.note_text,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function createBlueprintReflection(params: {
+  chartIdOrToken: string;
+  hookKey: HookKey;
+  noteText: string;
+  userId?: string | null;
+  userEmail?: string | null;
+  sessionToken?: string | null;
+  admin?: SupabaseAdminLike;
+}): Promise<ReflectionNote> {
+  const admin = params.admin ?? getSupabaseAdminClient();
+  const chart = await findNatalChart(params.chartIdOrToken, admin);
+  if (!chart) {
+    throw new BlueprintServiceError("Blueprint chart not found.", 404);
+  }
+
+  assertOwnership(chart, params.userId, params.sessionToken, params.userEmail);
+
+  const trimmed = params.noteText.trim();
+  if (!trimmed) {
+    throw new BlueprintServiceError("Reflection note cannot be empty.", 400);
+  }
+
+  const { data, error } = await admin
+    .from("blueprint_reflections")
+    .insert({
+      chart_id: chart.id,
+      user_id: params.userId ?? chart.user_id ?? null,
+      hook_key: params.hookKey,
+      note_text: trimmed,
+    })
+    .select("id, chart_id, user_id, hook_key, note_text, created_at")
+    .single<ReflectionDbRow>();
+
+  if (error) assertDbError(error);
+
+  await logFunnelEvent({
+    chartId: chart.id,
+    email: chart.email ?? params.userEmail ?? null,
+    eventName: "reflection_saved",
+    metadata: { hook_key: params.hookKey },
+    admin,
+  });
+
+  return {
+    id: data!.id,
+    hookKey: data!.hook_key,
+    noteText: data!.note_text,
+    createdAt: data!.created_at,
+  };
+}
+
+export async function updateForecastSubscriptionBeta(params: {
+  chartIdOrToken: string;
+  active: boolean;
+  userId?: string | null;
+  userEmail?: string | null;
+  sessionToken?: string | null;
+  admin?: SupabaseAdminLike;
+}): Promise<{ forecastSubscriptionActive: boolean; chartId: string }> {
+  const admin = params.admin ?? getSupabaseAdminClient();
+  const chart = await findNatalChart(params.chartIdOrToken, admin);
+  if (!chart) {
+    throw new BlueprintServiceError("Blueprint chart not found.", 404);
+  }
+
+  assertOwnership(chart, params.userId, params.sessionToken, params.userEmail);
+
+  if (getPaymentMode() === "stripe" && params.active) {
+    throw new BlueprintServiceError(
+      "Direct forecast activation is disabled in Stripe billing mode. Please complete Stripe Checkout.",
+      403
+    );
+  }
+
+  const { data: bp, error: bpErr } = await admin
+    .from("blueprints")
+    .select("id, is_paid, entry_hook, email")
+    .eq("chart_id", chart.id)
+    .maybeSingle<{
+      id: string;
+      is_paid: boolean;
+      entry_hook: EntryHook | null;
+      email: string | null;
+    }>();
+
+  if (bpErr) assertDbError(bpErr);
+  if (!bp) {
+    throw new BlueprintServiceError("Blueprint not found for this chart.", 404);
+  }
+  if (!bp.is_paid && !isDevUnlockPreviewEnabled()) {
+    throw new BlueprintServiceError(
+      "Unlock your full Blueprint before activating the 12-Month Forecast.",
+      403
+    );
+  }
+
+  const { error: updateErr } = await admin
+    .from("blueprints")
+    .update({
+      forecast_subscription_active: params.active,
+      ...(params.active ? { unlock_tier: "forecast_monthly_599" } : {}),
+    })
+    .eq("id", bp.id);
+
+  if (updateErr) assertDbError(updateErr);
+
+  if (params.active) {
+    await logFunnelEvent({
+      chartId: chart.id,
+      email: chart.email ?? bp.email ?? params.userEmail ?? null,
+      eventName: "forecast_subscription_activated",
+      entryHook: bp.entry_hook,
+      metadata: { mode: "beta" },
+      admin,
+    });
+  }
+
+  return {
+    forecastSubscriptionActive: params.active,
+    chartId: chart.id,
+  };
 }

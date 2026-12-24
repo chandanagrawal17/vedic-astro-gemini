@@ -4,7 +4,8 @@ import { AstroProviderError } from "@/lib/astro/vedicAstroProvider";
 import { ExistingPaidAccountError } from "@/lib/cache/blueprintCache";
 import { EntryHookSchema, logFunnelEvent } from "@/lib/funnel/events";
 import { resolveHistoricalUtcOffsetHours } from "@/lib/location/timezoneOffset";
-import { enforceRateLimit } from "@/lib/rateLimit";
+import { enforceRateLimitAsync } from "@/lib/rateLimit";
+import { BlueprintServiceError } from "@/lib/supabase/blueprintSession";
 import { calculateAndPersistChart } from "@/lib/supabase/chartSession";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -59,7 +60,7 @@ const CalculateChartSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, {
+  const rateLimited = await enforceRateLimitAsync(req, {
     namespace: "charts_calculate",
     limit: 10,
     windowMs: 60 * 60 * 1000,
@@ -138,6 +139,15 @@ export async function POST(req: NextRequest) {
         {
           status: err.status,
           message: err.message,
+        },
+        { status: err.statusCode }
+      );
+    }
+
+    if (err instanceof BlueprintServiceError) {
+      return NextResponse.json(
+        {
+          error: err.message,
         },
         { status: err.statusCode }
       );

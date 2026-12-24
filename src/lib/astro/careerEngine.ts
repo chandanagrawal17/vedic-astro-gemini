@@ -587,6 +587,12 @@ function scanForward12Months(
       type: "chapter_shift_accountability",
       tags: ["prune_distractions", "focus_on_highest_leverage_bet", "steady_compounding_proof"],
     },
+    {
+      offset: 285,
+      dur: 55,
+      type: "quiet_prep_protect_runway",
+      tags: ["protect_cash_buffer_and_sleep", "refine_offer_behind_the_scenes", "steady_compounding_proof"],
+    },
   ];
 
   for (const fb of fallbackSpecs) {

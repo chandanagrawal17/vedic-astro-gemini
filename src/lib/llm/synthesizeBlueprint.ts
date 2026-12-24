@@ -345,9 +345,12 @@ HOOK #4 — #1 SELF-SABOTAGE LOOP (COMPASSIONATE, SHAME-FREE PATTERN BREAKER):
 - Paid tier (\`full_blueprint_json.selfSabotage\`): Concrete real-world triggers in love (\`triggerMapLove\`) and career (\`triggerMapCareer\`) + 3 grounded, everyday physical/mental \`antidoteSteps\`.
 
 HOOK #5 — 10-YEAR ARC IN 3 ERAS (WARM EDITORIAL STORYTELLER):
-- Tone: Concise, evocative chapter narrative rooted in lived priorities and momentum—zero karma, fate, or cosmic-alignment phrasing.
+- Tone: Concise, evocative chapter narrative rooted in lived priorities and momentum—zero karma, fate, or cosmic-alignment phrasing. Lead with warm, declarative observations rather than hedging every sentence with "Check whether..." or "See whether...".
 - Free tier (\`hook_proof_json.eras\`): Crisp 2–4 word titles (\`era1\`, \`era2\`, \`era3Preview\`) + 1–2 grounded sentences summarizing how each chapter reshaped priorities, preserving \`dateRange\` and \`percentComplete\` verbatim.
 - Paid tier (\`full_blueprint_json.eras\`): Concrete behavioral priorities inside \`era3Playbook\` (\`coreMandate\`, \`doubleDown\`, \`eliminate\`) + forward opportunity theme in \`era4Preview\`.
+
+NO FOURTH-WALL / META-SYSTEM PHRASING:
+- Never write "supplied score", "supplied fit score", "supplied window", "supplied reflection window", "supplied sequence", "recorded dates", or "provided telemetry". Speak naturally about the user's lived chapters, scores, and timeframes directly.
 
 VERBATIM ANCHORS:
 - Preserve all strings and numbers in exactAnchorsToPreserveVerbatim verbatim in their corresponding output fields.
@@ -372,18 +375,23 @@ function enforceRelationshipAnchors(
   const telemetryWindows =
     relationshipTelemetry.paidLayerSignals.forward12mTiming.upcomingWindows;
 
-  const pinnedWindows = paidRel.next12Months.tightMonthlyWindows.map(
-    (win, idx) => {
+  const usedRelIds = new Set<string>();
+  const pinnedWindows = paidRel.next12Months.tightMonthlyWindows
+    .map((win, idx) => {
       const tWin =
-        telemetryWindows.find((w) => w.id === win.id) ?? telemetryWindows[idx];
-      if (!tWin) return win;
+        telemetryWindows.find((w) => w.id === win.id && !usedRelIds.has(w.id)) ??
+        (telemetryWindows[idx] && !usedRelIds.has(telemetryWindows[idx].id)
+          ? telemetryWindows[idx]
+          : telemetryWindows.find((w) => !usedRelIds.has(w.id)));
+      if (!tWin) return null;
+      usedRelIds.add(tWin.id);
       return {
         ...win,
         id: tWin.id,
         monthRange: tWin.monthRange,
       };
-    }
-  );
+    })
+    .filter((w): w is NonNullable<typeof w> => w !== null);
 
   const freeRelationship: RelationshipProofPayload = {
     ...freeRel,
@@ -479,48 +487,76 @@ function enforceDeterministicAnchors(
     }
   );
 
-  // Align paid Hard Reset chapters/flashpoints verbatim to telemetry when IDs/indices match
-  const lockedHardResetChapters = draft.full_blueprint_json.hardReset.chapters.map(
-    (ch, chIdx) => {
+  // Align paid Hard Reset chapters/flashpoints verbatim to telemetry (drop unanchored surplus items)
+  const usedChapterIds = new Set<string>();
+  const lockedHardResetChapters = draft.full_blueprint_json.hardReset.chapters
+    .map((ch, chIdx) => {
       const tCh =
-        hardResetTelemetry.selected_chapters.find((c) => c.chapter_id === ch.chapterId) ??
-        hardResetTelemetry.selected_chapters[chIdx];
-      if (!tCh) return ch;
-      return {
-        ...ch,
-        chapterId: tCh.chapter_id,
-        yearRange: tCh.year_range,
-        flashpoints: ch.flashpoints.map((fp, fpIdx) => {
+        hardResetTelemetry.selected_chapters.find(
+          (c) => c.chapter_id === ch.chapterId && !usedChapterIds.has(c.chapter_id)
+        ) ??
+        (hardResetTelemetry.selected_chapters[chIdx] &&
+        !usedChapterIds.has(hardResetTelemetry.selected_chapters[chIdx].chapter_id)
+          ? hardResetTelemetry.selected_chapters[chIdx]
+          : hardResetTelemetry.selected_chapters.find(
+              (c) => !usedChapterIds.has(c.chapter_id)
+            ));
+      if (!tCh) return null;
+      usedChapterIds.add(tCh.chapter_id);
+
+      const usedFpIds = new Set<string>();
+      const lockedFlashpoints = ch.flashpoints
+        .map((fp, fpIdx) => {
           const tFp =
-            tCh.flashpoints.find((f) => f.id === fp.id) ??
-            tCh.flashpoints[fpIdx];
-          if (!tFp) return fp;
+            tCh.flashpoints.find(
+              (f) => f.id === fp.id && !usedFpIds.has(f.id)
+            ) ??
+            (tCh.flashpoints[fpIdx] && !usedFpIds.has(tCh.flashpoints[fpIdx].id)
+              ? tCh.flashpoints[fpIdx]
+              : tCh.flashpoints.find((f) => !usedFpIds.has(f.id)));
+          if (!tFp) return null;
+          usedFpIds.add(tFp.id);
           return {
             ...fp,
             id: tFp.id,
             monthRange: tFp.month_range,
           };
-        }),
-      };
-    }
-  );
+        })
+        .filter((fp): fp is NonNullable<typeof fp> => fp !== null);
 
-  // Align paid Career tight monthly windows verbatim to telemetry
+      return {
+        ...ch,
+        chapterId: tCh.chapter_id,
+        yearRange: tCh.year_range,
+        flashpoints: lockedFlashpoints,
+      };
+    })
+    .filter((ch): ch is NonNullable<typeof ch> => ch !== null);
+
+  // Align paid Career tight monthly windows verbatim to telemetry (drop unanchored surplus items)
+  const careerWindowsTelemetry =
+    careerTelemetry.forward_12m_timing.upcoming_windows;
+  const usedCareerWinIds = new Set<string>();
   const lockedCareerWindows =
-    draft.full_blueprint_json.career.next12Months.tightMonthlyWindows.map(
-      (win, idx) => {
+    draft.full_blueprint_json.career.next12Months.tightMonthlyWindows
+      .map((win, idx) => {
         const tWin =
-          careerTelemetry.forward_12m_timing.upcoming_windows.find(
-            (w) => w.id === win.id
-          ) ?? careerTelemetry.forward_12m_timing.upcoming_windows[idx];
-        if (!tWin) return win;
+          careerWindowsTelemetry.find(
+            (w) => w.id === win.id && !usedCareerWinIds.has(w.id)
+          ) ??
+          (careerWindowsTelemetry[idx] &&
+          !usedCareerWinIds.has(careerWindowsTelemetry[idx].id)
+            ? careerWindowsTelemetry[idx]
+            : careerWindowsTelemetry.find((w) => !usedCareerWinIds.has(w.id)));
+        if (!tWin) return null;
+        usedCareerWinIds.add(tWin.id);
         return {
           ...win,
           id: tWin.id,
           monthRange: tWin.month_range,
         };
-      }
-    );
+      })
+      .filter((win): win is NonNullable<typeof win> => win !== null);
 
   const { freeRelationship, paidRelationship } = enforceRelationshipAnchors(
     draft.hook_proof_json.relationship,

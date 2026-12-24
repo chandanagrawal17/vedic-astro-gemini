@@ -416,12 +416,35 @@ export function findTransitSignAt(
   return null;
 }
 
+// Analytical mean sidereal longitude fallback for dates beyond the static 2005–2030 tables
+// Anchored to verified Lahiri sidereal longitudes on 2030-12-31T00:00:00Z so slow-planet Gochar
+// keeps advancing smoothly through 2040+ instead of freezing on 2030 signs.
+const HORIZON_ANCHOR_MS = Date.UTC(2030, 11, 31, 0, 0, 0);
+const MS_PER_DAY = 86_400_000;
+
+function analyticalSiderealSign(
+  date: Date,
+  anchorLongitudeDeg: number,
+  degPerDay: number
+): RasiNumber {
+  const days = (date.getTime() - HORIZON_ANCHOR_MS) / MS_PER_DAY;
+  const rawDeg = (anchorLongitudeDeg + days * degPerDay) % 360;
+  const normDeg = rawDeg < 0 ? rawDeg + 360 : rawDeg;
+  return (Math.floor(normDeg / 30) + 1) as RasiNumber;
+}
+
 export function getSaturnSignAt(date: Date): RasiNumber {
-  return findTransitSignAt(SATURN_TRANSITS, date)?.sign ?? 12;
+  const fromTable = findTransitSignAt(SATURN_TRANSITS, date)?.sign;
+  if (fromTable) return fromTable;
+  // Saturn ~43° Lahiri (Taurus) on 2030-12-31, ~0.03346°/day sidereal motion
+  return analyticalSiderealSign(date, 43.0, 360 / (29.457 * 365.25));
 }
 
 export function getRahuSignAt(date: Date): RasiNumber {
-  return findTransitSignAt(RAHU_TRANSITS, date)?.sign ?? 11;
+  const fromTable = findTransitSignAt(RAHU_TRANSITS, date)?.sign;
+  if (fromTable) return fromTable;
+  // Rahu ~220° Lahiri (Scorpio) on 2030-12-31, retrograde ~-0.05295°/day
+  return analyticalSiderealSign(date, 220.0, -360 / (18.613 * 365.25));
 }
 
 export function getKetuSignAt(date: Date): RasiNumber {
@@ -429,11 +452,17 @@ export function getKetuSignAt(date: Date): RasiNumber {
 }
 
 export function getJupiterSignAt(date: Date): RasiNumber {
-  return findTransitSignAt(JUPITER_TRANSITS, date)?.sign ?? 4;
+  const fromTable = findTransitSignAt(JUPITER_TRANSITS, date)?.sign;
+  if (fromTable) return fromTable;
+  // Jupiter ~217° Lahiri (Scorpio) on 2030-12-31, ~0.08309°/day sidereal motion
+  return analyticalSiderealSign(date, 217.0, 360 / (11.862 * 365.25));
 }
 
 export function getMarsSignAt(date: Date): RasiNumber {
-  return findTransitSignAt(MARS_TRANSITS, date)?.sign ?? 5;
+  const fromTable = findTransitSignAt(MARS_TRANSITS, date)?.sign;
+  if (fromTable) return fromTable;
+  // Mars ~202° Lahiri (Libra) on 2030-12-31, ~0.52403°/day sidereal motion
+  return analyticalSiderealSign(date, 202.0, 360 / 686.98);
 }
 
 export function isRetrogradeAt(windows: RetrogradeWindow[], date: Date): RetrogradeWindow | null {

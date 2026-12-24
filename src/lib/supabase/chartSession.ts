@@ -24,6 +24,10 @@ import {
 } from "@/lib/cache/blueprintCache";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
+  BlueprintServiceError,
+  MAX_FREE_BIRTH_TIME_REFRESHES,
+} from "@/lib/supabase/blueprintSession";
+import {
   BirthWindow,
   BlueprintFreePayload,
   CareerMode,
@@ -345,6 +349,18 @@ export async function calculateAndPersistChart(
 
     // Case C — Birth Data Updated (same email, different birth_input_hash)
     if (cacheCase === "C" && existingChart) {
+      if (
+        params.intent === "birth_time_upgrade" &&
+        existingBlueprint &&
+        Number(existingBlueprint.refresh_count ?? 0) >=
+          MAX_FREE_BIRTH_TIME_REFRESHES
+      ) {
+        throw new BlueprintServiceError(
+          `You have already used your ${MAX_FREE_BIRTH_TIME_REFRESHES} free exact birth-time refreshes for this Blueprint.`,
+          429
+        );
+      }
+
       const provider = deps?.astroProvider ?? getAstroProvider();
       const bundle = await provider.fetchChartBundle({
         firstName: params.firstName,

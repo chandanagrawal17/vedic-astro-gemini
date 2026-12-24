@@ -21,6 +21,7 @@ import type {
   CanonicalRelationshipStatus,
   EntryHook,
   LoveAccuracyFeedback,
+  PaymentMode,
 } from "@/lib/types/blueprint";
 
 const STATUS_META: Record<
@@ -329,6 +330,7 @@ interface RelationshipPaidSectionProps {
   sessionToken?: string;
   email?: string;
   entryHook?: EntryHook | null;
+  paymentMode?: PaymentMode;
   onToggleForecastSubscription?: (active: boolean) => void;
 }
 
@@ -343,6 +345,7 @@ export function RelationshipPaidSection({
   sessionToken,
   email,
   entryHook,
+  paymentMode = "beta",
   onToggleForecastSubscription,
 }: RelationshipPaidSectionProps) {
   const [editingStatus, setEditingStatus] = useState(false);
@@ -604,7 +607,7 @@ export function RelationshipPaidSection({
               <span className="rounded-full border border-[#4ADE80]/40 bg-[#4ADE80]/15 px-2 py-0.5 text-[10px] font-semibold text-[#4ADE80]">
                 Active · $5.99/mo
               </span>
-              {onToggleForecastSubscription && (
+              {paymentMode !== "stripe" && onToggleForecastSubscription && (
                 <button
                   type="button"
                   onClick={() => onToggleForecastSubscription(false)}
@@ -654,6 +657,7 @@ export function RelationshipPaidSection({
           sessionToken={sessionToken}
           email={email}
           entryHook={entryHook}
+          paymentMode={paymentMode}
           onActivateSubscription={() => onToggleForecastSubscription?.(true)}
         />
       )}

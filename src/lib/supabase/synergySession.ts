@@ -96,6 +96,7 @@ export interface SynergyCompareResult {
   storageMode: "saved_to_account" | "local_only";
   partnerChartId: string | null;
   partnerSessionToken: string | null;
+  accountLinkPrompt: string | null;
   comparison: SynergyComparisonPayload;
 }
 
@@ -507,6 +508,11 @@ export async function compareSynergyWithPartner(
     admin,
   });
 
+  const accountLinkPrompt =
+    partnerEmail && !persistedToDb
+      ? "If you already have a Personal Blueprint account under this email, sign in to link it—otherwise this comparison stays private in your browser."
+      : null;
+
   return {
     status: "ready",
     shareToken: linkRow.share_token,
@@ -514,6 +520,130 @@ export async function compareSynergyWithPartner(
     storageMode: persistedToDb ? "saved_to_account" : "local_only",
     partnerChartId,
     partnerSessionToken,
+    accountLinkPrompt,
+    comparison,
+  };
+}
+
+export async function claimSynergyPartnerAccount(
+  params: {
+    shareToken: string;
+    userId: string;
+    userEmail?: string | null;
+  },
+  deps?: SynergyDeps
+): Promise<{
+  claimed: true;
+  shareToken: string;
+  partnerChartId: string;
+  comparison: SynergyComparisonPayload;
+}> {
+  const token = params.shareToken.trim();
+  if (!isValidShareToken(token)) {
+    throw new SynergyServiceError("Synergy invite link not found.", 404);
+  }
+
+  const admin = deps?.admin ?? getSupabaseAdminClient();
+  const { data: linkRow, error: linkErr } = await admin
+    .from("synergy_links")
+    .select("*")
+    .eq("share_token", token)
+    .maybeSingle<SynergyLinkDbRow>();
+
+  assertSynergyDbError(linkErr);
+  if (!linkRow) {
+    throw new SynergyServiceError("Synergy invite link not found.", 404);
+  }
+  if (linkRow.partner_chart_id) {
+    throw new SynergyServiceError(
+      "This Synergy invite link has already been linked.",
+      409
+    );
+  }
+
+  let partnerChart: OwnerChartDbRow | null = null;
+  const { data: byUser, error: userChartErr } = await admin
+    .from("natal_charts")
+    .select(
+      "id, user_id, session_token, email, first_name, dob, precision_mode, moon_boundary_flag, normalized_chart_json"
+    )
+    .eq("user_id", params.userId)
+    .maybeSingle<OwnerChartDbRow>();
+  assertSynergyDbError(userChartErr);
+  if (byUser) {
+    partnerChart = byUser;
+  }
+
+  const normalizedEmail = normalizeOptionalEmail(params.userEmail);
+  if (!partnerChart && normalizedEmail) {
+    const { data: byEmail, error: emailChartErr } = await admin
+      .from("natal_charts")
+      .select(
+        "id, user_id, session_token, email, first_name, dob, precision_mode, moon_boundary_flag, normalized_chart_json"
+      )
+      .eq("email", normalizedEmail)
+      .maybeSingle<OwnerChartDbRow>();
+    assertSynergyDbError(emailChartErr);
+    if (byEmail) {
+      partnerChart = byEmail;
+    }
+  }
+
+  if (!partnerChart) {
+    throw new SynergyServiceError(
+      "No Personal Blueprint chart found for your signed-in account.",
+      404
+    );
+  }
+
+  const { data: ownerChart, error: ownerErr } = await admin
+    .from("natal_charts")
+    .select(
+      "id, user_id, session_token, email, first_name, dob, precision_mode, moon_boundary_flag, normalized_chart_json"
+    )
+    .eq("id", linkRow.owner_chart_id)
+    .maybeSingle<OwnerChartDbRow>();
+
+  assertSynergyDbError(ownerErr);
+  if (!ownerChart) {
+    throw new SynergyServiceError("Owner chart is no longer available.", 404);
+  }
+
+  const partnerFirstName = sanitizeDisplayFirstName(
+    partnerChart.first_name,
+    "Partner"
+  );
+  const comparison = computeSynergyComparison({
+    ownerFirstName: linkRow.owner_display_name,
+    ownerDob: ownerChart.dob,
+    ownerChart: ownerChart.normalized_chart_json,
+    partnerFirstName,
+    partnerDob: partnerChart.dob,
+    partnerChart: partnerChart.normalized_chart_json,
+    relationshipContext: linkRow.relationship_context,
+  });
+
+  const effectivePrecision = lowerAstroPrecision(
+    ownerChart.precision_mode,
+    partnerChart.precision_mode
+  );
+  const { error: updateErr } = await admin
+    .from("synergy_links")
+    .update({
+      partner_chart_id: partnerChart.id,
+      partner_display_name: partnerFirstName,
+      precision_mode: effectivePrecision,
+      synergy_json: comparison,
+      engine_version: SYNERGY_ENGINE_VERSION,
+    })
+    .eq("id", linkRow.id);
+
+  assertSynergyDbError(updateErr);
+
+  return {
+    claimed: true,
+    shareToken: linkRow.share_token,
+    partnerChartId: partnerChart.id,
     comparison,
   };
 }

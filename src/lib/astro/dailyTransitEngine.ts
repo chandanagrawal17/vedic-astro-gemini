@@ -628,14 +628,19 @@ export function selectDailyDirective(params: {
     pool = DIRECTIVE_POOL;
   }
 
-  // Prefer directives with career/relationship affinity if available
-  const affinityPool = pool.filter(
-    (d) =>
-      (params.careerMode && d.careerAffinity?.includes(params.careerMode)) ||
-      (params.relationshipStatus &&
-        d.relationshipAffinity?.includes(params.relationshipStatus))
-  );
-  const chosenPool = affinityPool.length > 0 ? affinityPool : pool;
+  // Blend matching affinity directives with general directives (no career/relationship affinity)
+  // so long-term retention rotates across the full 30-item pool instead of repeating a narrow subset.
+  const blendedPool = pool.filter((d) => {
+    const isGeneral = !d.careerAffinity && !d.relationshipAffinity;
+    const matchesAffinity =
+      Boolean(params.careerMode && d.careerAffinity?.includes(params.careerMode)) ||
+      Boolean(
+        params.relationshipStatus &&
+          d.relationshipAffinity?.includes(params.relationshipStatus)
+      );
+    return isGeneral || matchesAffinity;
+  });
+  const chosenPool = blendedPool.length > 0 ? blendedPool : pool;
 
   const idx = stableHash(`${params.chartId}|${params.dateIso}`) % chosenPool.length;
   const picked = chosenPool[idx];
@@ -806,7 +811,9 @@ export function buildSevenDayCalendar(params: {
     const dayUtc = new Date(now.getTime() + offset * 86400000);
     const parts = getLocalDateParts(dayUtc, params.tzOffsetHours);
     const noonUtc = localNoonToUtc(parts.dateIso, params.tzOffsetHours, 12);
-    const gochar = evaluateGocharAt(params.normalizedChart, noonUtc);
+    // Align Day 0 evaluation with exact `now` so Today Hero and Day 0 calendar cell never diverge on Moon ingress days
+    const evalDate = offset === 0 ? now : noonUtc;
+    const gochar = evaluateGocharAt(params.normalizedChart, evalDate);
     const rules = matchChartRules(params.normalizedChart, {
       transitMoonHouse: gochar.effectiveMoonHouse,
     });

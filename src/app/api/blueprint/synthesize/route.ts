@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ExistingPaidAccountError } from "@/lib/cache/blueprintCache";
 import { EntryHookSchema, logFunnelEvent } from "@/lib/funnel/events";
 import { LlmProviderError } from "@/lib/llm/geminiProvider";
-import { enforceRateLimit } from "@/lib/rateLimit";
+import { enforceRateLimitAsync } from "@/lib/rateLimit";
 import {
   BlueprintServiceError,
   synthesizeAndPersistBlueprint,
@@ -36,7 +36,7 @@ const SynthesizeRequestSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const rateLimited = enforceRateLimit(req, {
+  const rateLimited = await enforceRateLimitAsync(req, {
     namespace: "blueprint_synthesize",
     limit: 10,
     windowMs: 60 * 60 * 1000,

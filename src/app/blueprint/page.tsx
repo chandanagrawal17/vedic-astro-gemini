@@ -36,13 +36,17 @@ import {
   HookKey,
   LoveAccuracyFeedback,
   OnboardingInput,
+  PaymentMode,
+  ReflectionNote,
   UnlockSource,
+  UnlockTier,
 } from "@/lib/types/blueprint";
 import {
   addReflection,
   loadSession,
   loadStoredSession,
   saveSynthesizedSession,
+  setSessionReflections,
   updateKarmaSubscription,
   updateSessionBookmarks,
 } from "@/lib/store/sessionStore";
@@ -72,7 +76,10 @@ interface BlueprintApiResponse {
   moonBoundaryFlag?: boolean;
   modelVersion?: string | null;
   isUnlocked: boolean;
-  unlockTier?: "one_time_19" | "annual_39" | null;
+  unlockTier?: UnlockTier | null;
+  forecastSubscriptionActive?: boolean;
+  refreshCount?: number;
+  paymentMode?: PaymentMode;
   unlockSource?: UnlockSource | null;
   unlockedAt?: string | null;
   entryHook?: EntryHook | null;
@@ -174,6 +181,9 @@ function BlueprintHubContent() {
           paidPayload: data.full_blueprint_json,
           isUnlocked: data.isUnlocked,
           unlockTier: data.unlockTier,
+          forecastSubscriptionActive: data.forecastSubscriptionActive,
+          refreshCount: data.refreshCount,
+          paymentMode: data.paymentMode,
           unlockSource: data.unlockSource,
           unlockedAt: data.unlockedAt,
           entryHook: data.entryHook,
@@ -187,6 +197,24 @@ function BlueprintHubContent() {
         }
       );
       setSession(hydrated);
+
+      // Hydrate server-persisted reflections cleanly in the background
+      fetch(
+        `/api/blueprint/${encodeURIComponent(data.chartId)}/reflections`,
+        data.sessionToken
+          ? { headers: { "x-session-token": data.sessionToken } }
+          : undefined
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .then((refData: { reflections?: ReflectionNote[] } | null) => {
+          if (refData && Array.isArray(refData.reflections)) {
+            const withRefs = setSessionReflections(refData.reflections);
+            setSession(withRefs);
+          }
+        })
+        .catch(() => {
+          // Non-blocking reflections hydration
+        });
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Unable to load your Blueprint."
@@ -286,13 +314,69 @@ function BlueprintHubContent() {
     (r) => r.hookKey === currentTabConfig.hookKey
   );
 
-  const handleSaveReflection = (e: React.FormEvent) => {
+  const handleSaveReflection = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!noteInput.trim()) return;
-    const updated = addReflection(currentTabConfig.hookKey, noteInput);
+    const trimmed = noteInput.trim();
+    if (!trimmed) return;
+    const updated = addReflection(currentTabConfig.hookKey, trimmed);
     setSession(updated);
     setNoteInput("");
     setDrawerOpen(false);
+
+    const targetId = session.chartId ?? session.sessionId;
+    if (targetId && targetId !== "demo-session") {
+      try {
+        const res = await fetch(
+          `/api/blueprint/${encodeURIComponent(targetId)}/reflections`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              hookKey: currentTabConfig.hookKey,
+              noteText: trimmed,
+              sessionToken: session.sessionToken ?? session.sessionId,
+            }),
+          }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { reflection?: ReflectionNote };
+          if (data.reflection) {
+            const nextNotes = [
+              data.reflection,
+              ...updated.reflections.slice(1),
+            ];
+            setSession(setSessionReflections(nextNotes));
+          }
+        }
+      } catch {
+        // Optimistic local note already rendered
+      }
+    }
+  };
+
+  const handleToggleForecastSubscription = (active: boolean) => {
+    const updated = updateKarmaSubscription(active);
+    setSession(updated);
+    const targetId = session.chartId ?? session.sessionId;
+    if (
+      targetId &&
+      targetId !== "demo-session" &&
+      (session.paymentMode ?? "beta") !== "stripe"
+    ) {
+      fetch(
+        `/api/blueprint/${encodeURIComponent(targetId)}/forecast-subscription`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            active,
+            sessionToken: session.sessionToken ?? session.sessionId,
+          }),
+        }
+      ).catch(() => {
+        // Non-blocking background sync
+      });
+    }
   };
 
   const persistBookmarks = (patch: {
@@ -388,6 +472,9 @@ function BlueprintHubContent() {
           paidPayload: data.full_blueprint_json,
           isUnlocked: data.isUnlocked,
           unlockTier: data.unlockTier,
+          forecastSubscriptionActive: data.forecastSubscriptionActive,
+          refreshCount: data.refreshCount,
+          paymentMode: data.paymentMode,
           unlockSource: data.unlockSource,
           unlockedAt: data.unlockedAt,
           entryHook: data.entryHook,
@@ -401,6 +488,24 @@ function BlueprintHubContent() {
         }
       );
       setSession(hydrated);
+
+      // Hydrate server-persisted reflections cleanly in the background
+      fetch(
+        `/api/blueprint/${encodeURIComponent(data.chartId)}/reflections`,
+        data.sessionToken
+          ? { headers: { "x-session-token": data.sessionToken } }
+          : undefined
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .then((refData: { reflections?: ReflectionNote[] } | null) => {
+          if (refData && Array.isArray(refData.reflections)) {
+            const withRefs = setSessionReflections(refData.reflections);
+            setSession(withRefs);
+          }
+        })
+        .catch(() => {
+          // Non-blocking reflections hydration
+        });
     } catch (err) {
       setRelSwitchError(
         err instanceof Error
@@ -528,8 +633,8 @@ function BlueprintHubContent() {
           </div>
         )}
 
-        {/* Free Birth-Time Upgrade Banner if precisionMode !== "exact" */}
-        {input.precisionMode !== "exact" && (
+        {/* Free Birth-Time Upgrade Banner if precisionMode !== "exact" and refreshes remain */}
+        {input.precisionMode !== "exact" && (session.refreshCount ?? 0) < 2 && (
           <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-4 py-3">
             <div className="flex items-start gap-2.5">
               <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#F5A65B]" />
@@ -686,8 +791,10 @@ function BlueprintHubContent() {
               savedAlternativeLanes={session.savedAlternativeLanes ?? []}
               onToggleLane={handleToggleAlternativeLane}
               isForecastSubscribed={
+                Boolean(session.forecastSubscriptionActive) ||
                 Boolean(session.karmaSubscriptionActive) ||
-                session.unlockTier === "annual_39"
+                session.unlockTier === "annual_39" ||
+                session.unlockTier === "forecast_monthly_599"
               }
               loveWindowsCount={
                 paidPayload.relationship.next12Months.tightMonthlyWindows.length
@@ -696,10 +803,8 @@ function BlueprintHubContent() {
               sessionToken={session.sessionToken ?? session.sessionId}
               email={input.email}
               entryHook={session.entryHook ?? input.entryHook ?? null}
-              onToggleForecastSubscription={(active) => {
-                const updated = updateKarmaSubscription(active);
-                setSession(updated);
-              }}
+              paymentMode={session.paymentMode ?? "beta"}
+              onToggleForecastSubscription={handleToggleForecastSubscription}
             />
           </div>
         )}
@@ -715,8 +820,10 @@ function BlueprintHubContent() {
                 void handleChangeRelationshipStatus(nextStatus)
               }
               isForecastSubscribed={
+                Boolean(session.forecastSubscriptionActive) ||
                 Boolean(session.karmaSubscriptionActive) ||
-                session.unlockTier === "annual_39"
+                session.unlockTier === "annual_39" ||
+                session.unlockTier === "forecast_monthly_599"
               }
               careerWindowsCount={
                 paidPayload.career.next12Months.tightMonthlyWindows.length
@@ -725,10 +832,8 @@ function BlueprintHubContent() {
               sessionToken={session.sessionToken ?? session.sessionId}
               email={input.email}
               entryHook={session.entryHook ?? input.entryHook ?? null}
-              onToggleForecastSubscription={(active) => {
-                const updated = updateKarmaSubscription(active);
-                setSession(updated);
-              }}
+              paymentMode={session.paymentMode ?? "beta"}
+              onToggleForecastSubscription={handleToggleForecastSubscription}
             />
             <SynergyInviteCard
               chartId={session.chartId}

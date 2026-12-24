@@ -126,6 +126,7 @@ test("synergyEngine — Chandan × Michelle exact benchmark scores 21.5/36 (60%)
       partnerDob: "1992-06-12",
       partnerChart: michelle,
       relationshipContext,
+      scoringMode: "classical_ordered",
     });
 
     assert.equal(result.rawPoints.earned, 21.5);

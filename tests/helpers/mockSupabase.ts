@@ -242,6 +242,7 @@ export class InMemorySupabaseAdmin {
     app_voice_profiles: [],
     personal_nature_tells: [],
     user_memory: [],
+    blueprint_reflections: [],
   };
 
   from(table: string) {

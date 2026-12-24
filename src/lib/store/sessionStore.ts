@@ -9,7 +9,10 @@ import {
   HookKey,
   LoveAccuracyFeedback,
   OnboardingInput,
+  PaymentMode,
+  ReflectionNote,
   UnlockSource,
+  UnlockTier,
 } from "@/lib/types/blueprint";
 import {
   buildMockBlueprint,
@@ -82,8 +85,11 @@ export function saveSynthesizedSession(
     freePayload: BlueprintFreePayload;
     paidPayload?: BlueprintPaidPayload | null;
     isUnlocked?: boolean;
-    unlockTier?: "one_time_19" | "annual_39" | null;
+    unlockTier?: UnlockTier | null;
     karmaSubscriptionActive?: boolean;
+    forecastSubscriptionActive?: boolean;
+    refreshCount?: number;
+    paymentMode?: PaymentMode;
     unlockSource?: UnlockSource | null;
     unlockedAt?: string | null;
     entryHook?: EntryHook | null;
@@ -134,15 +140,31 @@ export function saveSynthesizedSession(
         ? payload.unlockTier
         : existing?.unlockTier ?? null,
     karmaSubscriptionActive:
-      payload.karmaSubscriptionActive !== undefined
-        ? payload.karmaSubscriptionActive
-        : (payload.unlockTier ?? existing?.unlockTier) === "annual_39"
-          ? true
-          : existing?.karmaSubscriptionActive ??
-            readPersistedKarmaSubscription(
-              payload.chartId ?? existing?.chartId,
-              payload.sessionId
-            ),
+      payload.forecastSubscriptionActive !== undefined
+        ? payload.forecastSubscriptionActive
+        : payload.karmaSubscriptionActive !== undefined
+          ? payload.karmaSubscriptionActive
+          : (payload.unlockTier ?? existing?.unlockTier) === "annual_39" ||
+              (payload.unlockTier ?? existing?.unlockTier) ===
+                "forecast_monthly_599"
+            ? true
+            : existing?.karmaSubscriptionActive ??
+              readPersistedKarmaSubscription(
+                payload.chartId ?? existing?.chartId,
+                payload.sessionId
+              ),
+    forecastSubscriptionActive:
+      payload.forecastSubscriptionActive !== undefined
+        ? payload.forecastSubscriptionActive
+        : existing?.forecastSubscriptionActive,
+    refreshCount:
+      payload.refreshCount !== undefined
+        ? payload.refreshCount
+        : existing?.refreshCount ?? 0,
+    paymentMode:
+      payload.paymentMode !== undefined
+        ? payload.paymentMode
+        : existing?.paymentMode ?? "beta",
     unlockSource:
       payload.unlockSource !== undefined
         ? payload.unlockSource
@@ -251,11 +273,10 @@ export function updateSessionBookmarks(patch: {
   return updated;
 }
 
-export function unlockSession(
-  tier: "one_time_19" | "annual_39"
-): BlueprintSession {
+export function unlockSession(tier: UnlockTier): BlueprintSession {
   const current = loadSession();
-  const isForecastTier = tier === "annual_39";
+  const isForecastTier =
+    tier === "annual_39" || tier === "forecast_monthly_599";
   if (isForecastTier) {
     writePersistedKarmaSubscription(true, current.chartId, current.sessionId);
   }
@@ -266,6 +287,9 @@ export function unlockSession(
     karmaSubscriptionActive: isForecastTier
       ? true
       : current.karmaSubscriptionActive,
+    forecastSubscriptionActive: isForecastTier
+      ? true
+      : current.forecastSubscriptionActive,
   };
   saveSession(updated);
   return updated;
@@ -277,6 +301,19 @@ export function updateKarmaSubscription(active: boolean): BlueprintSession {
   const updated: BlueprintSession = {
     ...current,
     karmaSubscriptionActive: active,
+    forecastSubscriptionActive: active,
+  };
+  saveSession(updated);
+  return updated;
+}
+
+export function setSessionReflections(
+  reflections: ReflectionNote[]
+): BlueprintSession {
+  const current = loadSession();
+  const updated: BlueprintSession = {
+    ...current,
+    reflections,
   };
   saveSession(updated);
   return updated;

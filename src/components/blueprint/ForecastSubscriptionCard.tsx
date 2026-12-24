@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { CalendarClock, Check, Lock, Sparkles, X } from "lucide-react";
 import { ObsidianCard } from "@/components/ui/ObsidianCard";
 import { trackFunnelEvent } from "@/lib/store/attributionStore";
-import type { EntryHook } from "@/lib/types/blueprint";
+import type { EntryHook, PaymentMode } from "@/lib/types/blueprint";
 
 interface ForecastSubscriptionCardProps {
   heading: string;
@@ -16,6 +16,7 @@ interface ForecastSubscriptionCardProps {
   sessionToken?: string;
   email?: string;
   entryHook?: EntryHook | null;
+  paymentMode?: PaymentMode;
   onActivateSubscription: () => void;
 }
 
@@ -29,9 +30,12 @@ export function ForecastSubscriptionCard({
   sessionToken,
   email,
   entryHook,
+  paymentMode = "beta",
   onActivateSubscription,
 }: ForecastSubscriptionCardProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -42,7 +46,8 @@ export function ForecastSubscriptionCard({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [modalOpen]);
 
-  const handleOpenSubscribeModal = () => {
+  const handleOpenSubscribeModal = async () => {
+    setCheckoutError(null);
     trackFunnelEvent({
       eventName: "paywall_cta_clicked",
       chartId,
@@ -54,8 +59,48 @@ export function ForecastSubscriptionCard({
         selected_tier: "forecast_monthly_5_99",
         price_shown: 5.99,
         surface: domainLabel.toLowerCase(),
+        payment_mode: paymentMode,
       },
     });
+
+    if (
+      paymentMode === "stripe" &&
+      (chartId || sessionToken) &&
+      sessionToken !== "demo-session"
+    ) {
+      setRedirecting(true);
+      try {
+        const res = await fetch("/api/stripe/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chartId: chartId ?? sessionToken,
+            sessionToken,
+            tier: "forecast_monthly_599",
+            returnTab: domainLabel.toLowerCase() as "career" | "love",
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          checkoutUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.checkoutUrl) {
+          throw new Error(
+            data.error || "Unable to open Stripe Checkout right now."
+          );
+        }
+        window.location.assign(data.checkoutUrl);
+      } catch (err) {
+        setCheckoutError(
+          err instanceof Error
+            ? err.message
+            : "Unable to open Stripe Checkout right now."
+        );
+        setRedirecting(false);
+      }
+      return;
+    }
+
     setModalOpen(true);
   };
 
@@ -102,13 +147,24 @@ export function ForecastSubscriptionCard({
           </span>
         </div>
 
+        {checkoutError && (
+          <p className="mt-3 rounded-xl border border-[#F87171]/30 bg-[#F87171]/10 px-3 py-2 text-[12px] text-[#F87171]">
+            {checkoutError}
+          </p>
+        )}
+
         <button
           type="button"
-          onClick={handleOpenSubscribeModal}
-          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 px-6 font-sans text-[14px] font-semibold text-[#0D0907] bg-gradient-to-r from-[#FF7E42] to-[#F5A65B] shadow-[0_8px_28px_-6px_rgba(255,107,43,0.45)] active:scale-[0.98] transition"
+          disabled={redirecting}
+          onClick={() => void handleOpenSubscribeModal()}
+          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 px-6 font-sans text-[14px] font-semibold text-[#0D0907] bg-gradient-to-r from-[#FF7E42] to-[#F5A65B] shadow-[0_8px_28px_-6px_rgba(255,107,43,0.45)] active:scale-[0.98] transition disabled:opacity-70"
         >
           <Sparkles className="h-4 w-4" />
-          <span>Unlock 12-Month Forecast — $5.99/mo</span>
+          <span>
+            {redirecting
+              ? "Opening Secure Checkout..."
+              : "Unlock 12-Month Forecast — $5.99/mo"}
+          </span>
         </button>
 
         <p className="mt-2 text-center text-[11.5px] text-[#8E7F75]">

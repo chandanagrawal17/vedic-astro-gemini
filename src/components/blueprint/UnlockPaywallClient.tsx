@@ -29,7 +29,9 @@ import {
   EntryHook,
   HardResetFeedback,
   OnboardingInput,
+  PaymentMode,
   UnlockSource,
+  UnlockTier,
 } from "@/lib/types/blueprint";
 
 const REPORT_CHECKLIST = [
@@ -42,21 +44,23 @@ const REPORT_CHECKLIST = [
 
 interface UnlockPaywallClientProps {
   betaUnlockMode: BetaUnlockMode;
+  paymentMode?: PaymentMode;
 }
 
 export function UnlockPaywallClient({
   betaUnlockMode,
+  paymentMode = "beta",
 }: UnlockPaywallClientProps) {
   const params = useParams<{ sessionId: string }>();
   const router = useRouter();
   const [session, setSession] = useState<BlueprintSession | null>(null);
-  const [selectedTier, setSelectedTier] = useState<"one_time_19" | "annual_39">(
-    "one_time_19"
-  );
+  const [selectedTier, setSelectedTier] = useState<UnlockTier>("one_time_999");
   const [betaModalOpen, setBetaModalOpen] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [redirectingCheckout, setRedirectingCheckout] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   useEffect(() => {
     const sid = params?.sessionId;
@@ -90,7 +94,10 @@ export function UnlockPaywallClient({
             moonBoundaryFlag?: boolean;
             modelVersion?: string | null;
             isUnlocked?: boolean;
-            unlockTier?: "one_time_19" | "annual_39" | null;
+            unlockTier?: UnlockTier | null;
+            forecastSubscriptionActive?: boolean;
+            refreshCount?: number;
+            paymentMode?: PaymentMode;
             unlockSource?: UnlockSource | null;
             unlockedAt?: string | null;
             entryHook?: EntryHook | null;
@@ -110,6 +117,9 @@ export function UnlockPaywallClient({
               paidPayload: data.full_blueprint_json,
               isUnlocked: data.isUnlocked,
               unlockTier: data.unlockTier,
+              forecastSubscriptionActive: data.forecastSubscriptionActive,
+              refreshCount: data.refreshCount,
+              paymentMode: data.paymentMode,
               unlockSource: data.unlockSource,
               unlockedAt: data.unlockedAt,
               entryHook: data.entryHook,
@@ -147,8 +157,12 @@ export function UnlockPaywallClient({
     });
   }, [session]);
 
-  const handlePaywallCtaClick = () => {
+  const isOneTimeTier =
+    selectedTier === "one_time_999" || selectedTier === "one_time_19";
+
+  const handlePaywallCtaClick = async () => {
     setClaimError(null);
+    setCheckoutError(null);
     trackFunnelEvent({
       eventName: "paywall_cta_clicked",
       chartId: session?.chartId,
@@ -158,9 +172,47 @@ export function UnlockPaywallClient({
       dedupeKey: `paywall_cta_${session?.chartId ?? session?.sessionId ?? "demo"}`,
       metadata: {
         selected_tier: selectedTier,
-        price_shown: selectedTier === "one_time_19" ? 9.99 : 5.99,
+        price_shown: isOneTimeTier ? 9.99 : 5.99,
+        payment_mode: paymentMode,
       },
     });
+
+    const targetId =
+      session?.chartId || session?.sessionId || params?.sessionId || "";
+
+    if (paymentMode === "stripe" && targetId && targetId !== "demo-session") {
+      setRedirectingCheckout(true);
+      try {
+        const res = await fetch("/api/stripe/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chartId: targetId,
+            sessionToken: session?.sessionToken ?? session?.sessionId,
+            tier: selectedTier,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          checkoutUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.checkoutUrl) {
+          throw new Error(
+            data.error || "Unable to start secure checkout right now."
+          );
+        }
+        window.location.assign(data.checkoutUrl);
+      } catch (err) {
+        setCheckoutError(
+          err instanceof Error
+            ? err.message
+            : "Unable to start secure checkout right now."
+        );
+        setRedirectingCheckout(false);
+      }
+      return;
+    }
+
     setBetaModalOpen(true);
   };
 
@@ -294,9 +346,9 @@ export function UnlockPaywallClient({
           {/* $9.99 One-Time Unlock */}
           <button
             type="button"
-            onClick={() => setSelectedTier("one_time_19")}
+            onClick={() => setSelectedTier("one_time_999")}
             className={`relative w-full rounded-[22px] border p-5 text-left transition ${
-              selectedTier === "one_time_19"
+              isOneTimeTier
                 ? "border-[#FF6B2B] bg-[#24150D]/90 shadow-[0_0_28px_rgba(255,107,43,0.22)]"
                 : "border-[#F5A65B]/20 bg-[#1C130E]/70"
             }`}
@@ -326,9 +378,9 @@ export function UnlockPaywallClient({
           {/* $5.99/mo Karma 12-Month Forecast Pass */}
           <button
             type="button"
-            onClick={() => setSelectedTier("annual_39")}
+            onClick={() => setSelectedTier("forecast_monthly_599")}
             className={`w-full rounded-[22px] border p-5 text-left transition ${
-              selectedTier === "annual_39"
+              !isOneTimeTier
                 ? "border-[#FF6B2B] bg-[#24150D]/90 shadow-[0_0_28px_rgba(255,107,43,0.22)]"
                 : "border-[#F5A65B]/20 bg-[#1C130E]/70"
             }`}
@@ -354,23 +406,32 @@ export function UnlockPaywallClient({
 
         {/* Willingness-to-Pay CTA */}
         <div className="mt-6">
+          {checkoutError && (
+            <p className="mb-3 rounded-xl border border-[#F87171]/30 bg-[#F87171]/10 px-3.5 py-2 text-[12.5px] text-[#F87171]">
+              {checkoutError}
+            </p>
+          )}
+
           <button
             type="button"
-            onClick={handlePaywallCtaClick}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 px-6 font-sans text-[15px] font-semibold text-[#0D0907] bg-gradient-to-r from-[#FF7E42] to-[#F5A65B] shadow-[0_8px_28px_-6px_rgba(255,107,43,0.5)] active:scale-[0.98] transition"
+            disabled={redirectingCheckout}
+            onClick={() => void handlePaywallCtaClick()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 px-6 font-sans text-[15px] font-semibold text-[#0D0907] bg-gradient-to-r from-[#FF7E42] to-[#F5A65B] shadow-[0_8px_28px_-6px_rgba(255,107,43,0.5)] active:scale-[0.98] transition disabled:opacity-70"
           >
             <Lock className="h-4 w-4" />
             <span>
-              {selectedTier === "one_time_19"
-                ? "Unlock Full Blueprint — $9.99"
-                : "Unlock Blueprint + Forecast — $5.99/mo"}
+              {redirectingCheckout
+                ? "Opening Secure Checkout..."
+                : isOneTimeTier
+                  ? "Unlock Full Blueprint — $9.99"
+                  : "Unlock Blueprint + Forecast — $5.99/mo"}
             </span>
           </button>
 
           <div className="mt-3 flex items-center justify-center gap-1.5 text-[12px] text-[#8E7F75]">
             <ShieldCheck className="h-4 w-4 text-[#F5A65B]" />
             <span>
-              {selectedTier === "one_time_19"
+              {isOneTimeTier
                 ? "Instant access · 100% private · One-time payment"
                 : "Instant access · 100% private · Cancel anytime"}
             </span>
@@ -397,7 +458,7 @@ export function UnlockPaywallClient({
             </div>
 
             <h3 className="mt-3 font-serif text-[26px] leading-tight text-[#FDF6EE]">
-              {selectedTier === "one_time_19"
+              {isOneTimeTier
                 ? "You’re in the Early Beta — Yours Free ($0 instead of $9.99)"
                 : "You’re in the Early Beta — Yours Free ($0 instead of $5.99/mo)"}
             </h3>

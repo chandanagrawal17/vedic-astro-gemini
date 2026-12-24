@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { AstroProviderError } from "@/lib/astro/vedicAstroProvider";
 import { resolveHistoricalUtcOffsetHours } from "@/lib/location/timezoneOffset";
-import { enforceRateLimit } from "@/lib/rateLimit";
+import { enforceRateLimitAsync } from "@/lib/rateLimit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   compareSynergyWithPartner,
@@ -48,7 +48,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
-  const rateLimited = enforceRateLimit(req, {
+  const rateLimited = await enforceRateLimitAsync(req, {
     namespace: "synergy_compare",
     limit: 12,
     windowMs: 60 * 60 * 1000,

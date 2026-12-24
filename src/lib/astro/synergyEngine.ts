@@ -40,7 +40,7 @@ import type {
   SynergyRelationshipContext,
 } from "@/lib/types/blueprint";
 
-export const SYNERGY_ENGINE_VERSION = "synergy_v1_kutas";
+export const SYNERGY_ENGINE_VERSION = "synergy_v2_symmetric_kutas";
 
 interface CompatibilityRulebook {
   core_relationship_lenses: {
@@ -435,6 +435,11 @@ export interface ComputeSynergyInput {
   partnerDob?: string;
   partnerChart: NormalizedChartJson;
   relationshipContext: SynergyRelationshipContext;
+  /**
+   * "symmetric" (default for US shareable links) makes A×B === B×A across all 8 dimensions.
+   * "classical_ordered" preserves directional classical Ashtakoota tables (owner -> partner).
+   */
+  scoringMode?: "symmetric" | "classical_ordered";
 }
 
 export function computeSynergyComparison(
@@ -481,22 +486,48 @@ export function computeSynergyComparison(
   const ownerNakId = resolveNakshatraId(ownerMoon);
   const partnerNakId = resolveNakshatraId(partnerMoon);
 
+  const scoringMode = input.scoringMode ?? "symmetric";
+  const ownerVarna = SIGN_VARNA_RANK[ownerMoonSign];
+  const partnerVarna = SIGN_VARNA_RANK[partnerMoonSign];
   const varnaPts =
-    SIGN_VARNA_RANK[ownerMoonSign] >= SIGN_VARNA_RANK[partnerMoonSign] ? 1 : 0;
+    scoringMode === "classical_ordered"
+      ? ownerVarna >= partnerVarna
+        ? 1
+        : 0
+      : Math.abs(ownerVarna - partnerVarna) <= 1
+        ? 1
+        : 0;
+
+  const ownerVasya = vasyaGroupOf(ownerMoonSign, ownerMoon?.localDegree ?? 15);
+  const partnerVasya = vasyaGroupOf(
+    partnerMoonSign,
+    partnerMoon?.localDegree ?? 15
+  );
   const vasyaPts =
-    VASYA_SCORE_MATRIX[
-      vasyaGroupOf(ownerMoonSign, ownerMoon?.localDegree ?? 15)
-    ][vasyaGroupOf(partnerMoonSign, partnerMoon?.localDegree ?? 15)];
+    scoringMode === "classical_ordered"
+      ? VASYA_SCORE_MATRIX[ownerVasya][partnerVasya]
+      : Math.max(
+          VASYA_SCORE_MATRIX[ownerVasya][partnerVasya],
+          VASYA_SCORE_MATRIX[partnerVasya][ownerVasya]
+        );
+
   const taraPts = scoreTara(ownerNakId, partnerNakId);
   const yoniPts = scoreYoni(
     NAKSHATRA_YONI[ownerNakId] ?? "horse",
     NAKSHATRA_YONI[partnerNakId] ?? "horse"
   );
   const maitriPts = scoreGrahaMaitri(ownerMoonSign, partnerMoonSign);
+
+  const ownerGana = NAKSHATRA_GANA[ownerNakId] ?? "deva";
+  const partnerGana = NAKSHATRA_GANA[partnerNakId] ?? "deva";
   const ganaPts =
-    GANA_SCORE_MATRIX[NAKSHATRA_GANA[ownerNakId] ?? "deva"][
-      NAKSHATRA_GANA[partnerNakId] ?? "deva"
-    ];
+    scoringMode === "classical_ordered"
+      ? GANA_SCORE_MATRIX[ownerGana][partnerGana]
+      : Math.max(
+          GANA_SCORE_MATRIX[ownerGana][partnerGana],
+          GANA_SCORE_MATRIX[partnerGana][ownerGana]
+        );
+
   const bhakootPts = scoreBhakoot(ownerMoonSign, partnerMoonSign);
   const nadiPts = nadiOf(ownerNakId) !== nadiOf(partnerNakId) ? 8 : 0;
 

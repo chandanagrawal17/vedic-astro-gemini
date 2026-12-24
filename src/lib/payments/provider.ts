@@ -1,12 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCleanEnv } from "@/lib/env";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { UnlockSource } from "@/lib/types/blueprint";
+import { PaymentMode, UnlockSource, UnlockTier } from "@/lib/types/blueprint";
 
 export type BetaUnlockMode = "instant" | "code_required";
 
 export interface UnlockBlueprintOptions {
-  unlockTier?: "one_time_19" | "annual_39";
+  unlockTier?: UnlockTier;
+  forecastSubscriptionActive?: boolean;
 }
 
 export interface UnlockBlueprintResult {
@@ -24,6 +25,15 @@ export interface PaymentProvider {
     source: UnlockSource,
     options?: UnlockBlueprintOptions
   ): Promise<UnlockBlueprintResult>;
+}
+
+export function isForecastTier(tier?: UnlockTier | null): boolean {
+  return tier === "annual_39" || tier === "forecast_monthly_599";
+}
+
+export function getPaymentMode(): PaymentMode {
+  const configured = readCleanEnv("PAYMENT_MODE").toLowerCase();
+  return configured === "stripe" ? "stripe" : "beta";
 }
 
 export function getBetaUnlockMode(): BetaUnlockMode {
@@ -58,14 +68,17 @@ export class BetaUnlockProvider implements PaymentProvider {
   ): Promise<UnlockBlueprintResult> {
     const { data: existing, error: findErr } = await this.admin
       .from("blueprints")
-      .select("id, is_paid, unlock_source, unlocked_at, unlock_tier")
+      .select(
+        "id, is_paid, unlock_source, unlocked_at, unlock_tier, forecast_subscription_active"
+      )
       .eq("chart_id", chartId)
       .maybeSingle<{
         id: string;
         is_paid: boolean;
         unlock_source: UnlockSource | null;
         unlocked_at: string | null;
-        unlock_tier: "one_time_19" | "annual_39" | null;
+        unlock_tier: UnlockTier | null;
+        forecast_subscription_active?: boolean | null;
       }>();
 
     if (findErr) {
@@ -75,7 +88,18 @@ export class BetaUnlockProvider implements PaymentProvider {
       throw new Error("Blueprint not found for this chart.");
     }
 
-    if (existing.is_paid && existing.unlocked_at) {
+    const desiredTier: UnlockTier =
+      existing.unlock_tier ?? options?.unlockTier ?? "one_time_999";
+    const desiredForecastActive =
+      Boolean(existing.forecast_subscription_active) ||
+      Boolean(options?.forecastSubscriptionActive) ||
+      isForecastTier(options?.unlockTier ?? existing.unlock_tier);
+
+    if (
+      existing.is_paid &&
+      existing.unlocked_at &&
+      (!desiredForecastActive || Boolean(existing.forecast_subscription_active))
+    ) {
       return {
         unlocked: true,
         chartId,
@@ -92,8 +116,8 @@ export class BetaUnlockProvider implements PaymentProvider {
         is_paid: true,
         unlock_source: existing.unlock_source ?? source,
         unlocked_at: existing.unlocked_at ?? nowIso,
-        unlock_tier:
-          existing.unlock_tier ?? options?.unlockTier ?? "one_time_19",
+        unlock_tier: desiredTier,
+        forecast_subscription_active: desiredForecastActive,
       })
       .eq("id", existing.id)
       .select("chart_id, is_paid, unlock_source, unlocked_at")
@@ -113,7 +137,7 @@ export class BetaUnlockProvider implements PaymentProvider {
       chartId: updated.chart_id,
       unlockSource: updated.unlock_source,
       unlockedAt: updated.unlocked_at,
-      alreadyUnlocked: false,
+      alreadyUnlocked: Boolean(existing.is_paid && existing.unlocked_at),
     };
   }
 }

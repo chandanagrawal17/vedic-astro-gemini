@@ -1,5 +1,6 @@
 "use client";
 
+import { capturePostHogEvent } from "@/lib/analytics/posthog";
 import { EntryHook, FunnelEventName } from "@/lib/types/blueprint";
 
 const ATTRIBUTION_KEY = "personal_blueprint_attribution_v1";
@@ -84,6 +85,13 @@ export function trackFunnelEvent(params: {
 
   const attribution = loadAttribution();
   const entryHook = params.entryHook ?? attribution.entryHook;
+
+  capturePostHogEvent(params.eventName, {
+    ...(params.metadata ?? {}),
+    chartId: params.chartId ?? undefined,
+    entryHook,
+    utmSource: attribution.utmSource ?? null,
+  });
 
   fetch("/api/funnel/event", {
     method: "POST",

@@ -9,7 +9,9 @@ const BetaUnlockBodySchema = z.object({
   sessionToken: z.string().trim().min(4).max(128).optional(),
   email: z.string().trim().email().max(254).optional(),
   inviteCode: z.string().trim().max(64).optional(),
-  unlockTier: z.enum(["one_time_19", "annual_39"]).optional(),
+  unlockTier: z
+    .enum(["one_time_19", "annual_39", "one_time_999", "forecast_monthly_599"])
+    .optional(),
 });
 
 export async function POST(

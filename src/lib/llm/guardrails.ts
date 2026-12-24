@@ -30,6 +30,9 @@ export const DATING_BRANCH_FORBIDDEN_REGEX =
 export const CORPORATE_BUZZWORD_REGEX =
   /\b(synerg\w*|operational footprint|surgical diagnostic|deliverables|value proposition|paradigm|tactical posture|stakeholder alignment|scalable ecosystem|maximize upside)\b/gi;
 
+export const META_SYSTEM_PHRASE_REGEX =
+  /\b(supplied\s+(?:fit\s+)?(?:score|scores|window|windows|sequence|comparison|reflection)|recorded\s+dates|provided\s+telemetry)\b/gi;
+
 export const BANNED_ROBOTIC_BUZZWORDS = [
   "high-voltage",
   "bandwidth",
@@ -90,6 +93,7 @@ export type GuardrailCategory =
   | "love_cliche"
   | "corporate_buzzword"
   | "robotic_buzzword"
+  | "meta_system_leak"
   | "free_tier_month_leak"
   | "free_tier_score_leak"
   | "paid_date_fidelity"
@@ -162,6 +166,7 @@ function scanGlobalString(
   runRegexOnText(text, path, CLICHE_REGEX, "horoscope_cliche", violations);
   runRegexOnText(text, path, LOVE_CLICHE_REGEX, "love_cliche", violations);
   runRegexOnText(text, path, CORPORATE_BUZZWORD_REGEX, "corporate_buzzword", violations);
+  runRegexOnText(text, path, META_SYSTEM_PHRASE_REGEX, "meta_system_leak", violations);
 }
 
 function scanFreeMonthLeaks(

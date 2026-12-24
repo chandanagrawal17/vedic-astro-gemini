@@ -4,20 +4,11 @@ import { readCleanEnv } from "@/lib/env";
 import {
   GenerateStructuredJsonOptions,
   LlmProvider,
+  LlmProviderError,
 } from "@/lib/llm/provider";
 import { zodToJsonSchema } from "@/lib/llm/zodToJsonSchema";
 
-export class LlmProviderError extends Error {
-  constructor(
-    message: string,
-    public readonly statusCode = 502,
-    public readonly isTimeout = false,
-    public readonly isZodValidation = false
-  ) {
-    super(message);
-    this.name = "LlmProviderError";
-  }
-}
+export { LlmProviderError };
 
 function isRateLimitError(err: unknown, message: string): boolean {
   const errObj = err as { status?: number; statusCode?: number; code?: number } | null;
@@ -78,6 +69,7 @@ export class GeminiLlmProvider implements LlmProvider {
   private readonly fallbackModels: string[];
   private readonly apiKey: string;
   private readonly rateLimitBackoffMs: number;
+  private readonly defaultTimeoutMs: number;
 
   constructor(options?: {
     apiKey?: string;
@@ -85,6 +77,7 @@ export class GeminiLlmProvider implements LlmProvider {
     fallbackModel?: string | null;
     fallbackModels?: string[];
     rateLimitBackoffMs?: number;
+    timeoutMs?: number;
   }) {
     if (typeof window !== "undefined") {
       throw new Error("GeminiLlmProvider must only run on the server.");
@@ -102,6 +95,7 @@ export class GeminiLlmProvider implements LlmProvider {
     this.modelName = this.primaryModel;
     this.fallbackModels = parseFallbackModels(this.primaryModel, options);
     this.rateLimitBackoffMs = options?.rateLimitBackoffMs ?? 3000;
+    this.defaultTimeoutMs = options?.timeoutMs ?? 20000;
   }
 
   private async invokeModel<T>(
@@ -218,7 +212,7 @@ export class GeminiLlmProvider implements LlmProvider {
   ): Promise<T> {
     const ai = new GoogleGenAI({ apiKey: this.apiKey });
     const jsonSchema = zodToJsonSchema(schema);
-    const timeoutMs = options?.timeoutMs ?? 20000;
+    const timeoutMs = options?.timeoutMs ?? this.defaultTimeoutMs;
 
     const userContent =
       typeof userPayload === "string"
@@ -284,8 +278,8 @@ export class GeminiLlmProvider implements LlmProvider {
       const model = modelsToTry[i];
       const isLastAttempt = i === modelsToTry.length - 1;
       const attemptTimeout = !isLastAttempt
-        ? Math.max(timeoutMs, 22000)
-        : Math.max(timeoutMs, 35000);
+        ? timeoutMs
+        : Math.max(timeoutMs, this.defaultTimeoutMs);
       try {
         return await invokeWithRetries(model, attemptTimeout);
       } catch (err) {
@@ -313,5 +307,9 @@ export class GeminiLlmProvider implements LlmProvider {
 }
 
 export function getLlmProvider(): LlmProvider {
-  return new GeminiLlmProvider();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { createResilientLlmProvider } = require("@/lib/llm/resilientProvider") as {
+    createResilientLlmProvider: () => LlmProvider;
+  };
+  return createResilientLlmProvider();
 }
