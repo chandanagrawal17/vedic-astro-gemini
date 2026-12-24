@@ -107,7 +107,7 @@ export function createResilientLlmProvider(options?: {
     return new GeminiLlmProvider();
   }
 
-  // "auto" mode: Gemini primary (capped at 2 models x 15s <= 32s when OpenAI fallback exists)
+  // "auto" mode: Gemini primary (includes fast gemini-3.1-flash-lite fallback) -> OpenAI fallback
   const chain: LlmProvider[] = [];
   if (hasGemini) {
     if (hasOpenAi) {
@@ -115,8 +115,8 @@ export function createResilientLlmProvider(options?: {
         readCleanEnv("GEMINI_FALLBACK_MODEL") || "gemini-3.6-flash";
       chain.push(
         new GeminiLlmProvider({
-          fallbackModels: [primaryFallback],
-          timeoutMs: 15000,
+          fallbackModels: [primaryFallback, "gemini-3.1-flash-lite"],
+          timeoutMs: 22000,
         })
       );
     } else {

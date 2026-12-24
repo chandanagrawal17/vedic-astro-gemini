@@ -606,6 +606,12 @@ export async function getBlueprintById(params: {
   sessionToken?: string | null;
   llmProvider?: LlmProvider;
   admin?: SupabaseAdminLike;
+  /**
+   * Optional background scheduler (e.g. Next.js `after()`) so GET requests return
+   * an existing cached blueprint immediately (< 300ms) while upgrading stale engine
+   * versions asynchronously instead of blocking dashboard load on an LLM call.
+   */
+  deferStaleRefresh?: (task: () => Promise<void>) => void;
 }): Promise<BlueprintApiResponse> {
   const admin = params.admin ?? getSupabaseAdminClient();
   const chart = await findNatalChart(params.chartIdOrToken, admin);
@@ -642,22 +648,46 @@ export async function getBlueprintById(params: {
   // If this cached blueprint was synthesized under an older prompt/rulebook version,
   // transparently upgrade it in place (0 Astro API calls) while preserving payment/feedback state.
   if (bp.context_hash !== expectedContextHash && hasLlmConfigured) {
-    try {
-      return await synthesizeAndPersistBlueprint({
-        chartId: chart.id,
-        sessionToken: chart.session_token,
-        email: chart.email ?? bp.email ?? null,
-        userId: params.userId,
-        userEmail: params.userEmail,
-        allowOwnedRefresh: true,
-        llmProvider: params.llmProvider,
-        admin,
-      });
-    } catch (err) {
-      console.warn(
-        "[getBlueprintById] Stale blueprint refresh failed; serving cached version:",
-        err instanceof Error ? err.message : err
-      );
+    const runUpgrade = async () => {
+      try {
+        await synthesizeAndPersistBlueprint({
+          chartId: chart.id,
+          sessionToken: chart.session_token,
+          email: chart.email ?? bp.email ?? null,
+          userId: params.userId,
+          userEmail: params.userEmail,
+          allowOwnedRefresh: true,
+          llmProvider: params.llmProvider,
+          admin,
+        });
+      } catch (err) {
+        console.warn(
+          "[getBlueprintById] Stale blueprint refresh failed; serving cached version:",
+          err instanceof Error ? err.message : err
+        );
+      }
+    };
+
+    if (params.deferStaleRefresh) {
+      params.deferStaleRefresh(runUpgrade);
+    } else {
+      try {
+        return await synthesizeAndPersistBlueprint({
+          chartId: chart.id,
+          sessionToken: chart.session_token,
+          email: chart.email ?? bp.email ?? null,
+          userId: params.userId,
+          userEmail: params.userEmail,
+          allowOwnedRefresh: true,
+          llmProvider: params.llmProvider,
+          admin,
+        });
+      } catch (err) {
+        console.warn(
+          "[getBlueprintById] Stale blueprint refresh failed; serving cached version:",
+          err instanceof Error ? err.message : err
+        );
+      }
     }
   }
 

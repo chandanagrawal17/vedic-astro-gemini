@@ -19,6 +19,7 @@ import { auditBlueprintOutput } from "@/lib/llm/guardrails";
 import { LlmProvider, LlmProviderError } from "@/lib/llm/provider";
 import { ResilientLlmProvider } from "@/lib/llm/resilientProvider";
 import { checkRateLimitAsync, resetRateLimiter } from "@/lib/rateLimit";
+import { getBlueprintById } from "@/lib/supabase/blueprintSession";
 import {
   claimSynergyPartnerAccount,
   createSynergyInviteLink,
@@ -286,4 +287,79 @@ test("Daily Command Center B1/B2/B3: Day 0 hero parity, 14-day directive variety
   assert.notEqual(getRahuSignAt(d2032), getRahuSignAt(d2038));
   assert.ok(getMarsSignAt(d2032) >= 1 && getMarsSignAt(d2032) <= 12);
   assert.ok(getMarsSignAt(d2038) >= 1 && getMarsSignAt(d2038) <= 12);
+});
+
+test("getBlueprintById with deferStaleRefresh returns cached blueprint immediately and runs upgrade asynchronously", async () => {
+  const db = new InMemorySupabaseAdmin();
+  const chart = makeChandanExactChart();
+  const payload = makeCleanBlueprintPayload("married");
+
+  db.tables.natal_charts.push({
+    id: "33333333-3333-4333-8333-333333333333",
+    user_id: null,
+    session_token: "pb_stale_fast_1",
+    email: "fast@example.com",
+    dob: "1989-09-17",
+    tob: "20:56",
+    birth_window: null,
+    precision_mode: "exact",
+    birth_city: "Austin, TX",
+    lat: 30.267,
+    lon: -97.743,
+    tz: -5,
+    moon_boundary_flag: false,
+    first_name: "Chandan",
+    relationship_status: "married",
+    career_mode: "employed_hybrid",
+    career_field: "Software",
+    normalized_chart_json: chart.normalizedChartJson,
+    created_at: new Date().toISOString(),
+  });
+  db.tables.blueprints.push({
+    id: "44444444-4444-4444-8444-444444444444",
+    chart_id: "33333333-3333-4333-8333-333333333333",
+    user_id: null,
+    session_token: "pb_stale_fast_1",
+    email: "fast@example.com",
+    context_hash: "stale_v4_hash",
+    hook_proof_json: payload.hook_proof_json,
+    full_blueprint_json: payload.full_blueprint_json,
+    model_version: "gemini-3.1-flash-lite",
+    is_paid: true,
+    unlock_tier: "one_time_999",
+    unlock_source: "beta_free",
+    created_at: new Date().toISOString(),
+  });
+
+  let llmCalls = 0;
+  const stubLlm: LlmProvider = {
+    providerName: "stub",
+    modelName: "gemini-3.1-flash-lite",
+    async generateStructuredJson(_s, _u, schema) {
+      llmCalls += 1;
+      return schema.parse(structuredClone(payload));
+    },
+  };
+
+  let deferredTask: (() => Promise<void>) | null = null;
+  const immediate = await getBlueprintById({
+    chartIdOrToken: "pb_stale_fast_1",
+    sessionToken: "pb_stale_fast_1",
+    llmProvider: stubLlm,
+    admin: db.asAdminClient(),
+    deferStaleRefresh: (task) => {
+      deferredTask = task;
+    },
+  });
+
+  // Returned immediately with 0 blocking LLM calls
+  assert.equal(immediate.cached, true);
+  assert.equal(immediate.llmCallsMade, 0);
+  assert.equal(llmCalls, 0);
+  assert.ok(deferredTask, "Expected stale refresh task to be scheduled");
+
+  // Running the deferred task upgrades context_hash in place cleanly
+  await (deferredTask as () => Promise<void>)();
+  assert.equal(llmCalls, 1);
+  assert.notEqual(db.tables.blueprints[0].context_hash, "stale_v4_hash");
 });

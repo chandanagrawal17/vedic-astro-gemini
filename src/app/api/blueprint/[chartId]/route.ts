@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import {
   BlueprintServiceError,
   getBlueprintById,
@@ -39,6 +39,7 @@ export async function GET(
       userId,
       userEmail,
       sessionToken,
+      deferStaleRefresh: (task) => after(task),
     });
 
     return NextResponse.json(result, { status: 200 });
