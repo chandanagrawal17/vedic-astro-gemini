@@ -5,6 +5,8 @@ import {
 } from "@/lib/supabase/blueprintSession";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+export const maxDuration = 60;
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ chartId: string }> }

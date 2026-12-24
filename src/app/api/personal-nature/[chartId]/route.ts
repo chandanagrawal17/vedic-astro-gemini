@@ -4,6 +4,8 @@ import { enforceRateLimit } from "@/lib/rateLimit";
 import { BlueprintServiceError } from "@/lib/supabase/blueprintSession";
 import { extractRequestIdentity } from "@/lib/supabase/dailySession";
 
+export const maxDuration = 60;
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ chartId: string }> }

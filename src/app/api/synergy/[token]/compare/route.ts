@@ -44,6 +44,8 @@ const ComparePartnerSchema = z.object({
     .default(null),
 });
 
+export const maxDuration = 60;
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ token: string }> }

@@ -11,6 +11,7 @@ next-env.d.ts
 
 # Environment & OS
 .env*
+!.env.example
 .DS_Store
 
 # Excluded project folders

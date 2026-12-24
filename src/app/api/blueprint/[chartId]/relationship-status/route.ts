@@ -19,6 +19,8 @@ const RelationshipStatusRequestSchema = z.object({
   sessionToken: z.string().trim().min(4).max(128).optional(),
 });
 
+export const maxDuration = 60;
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ chartId: string }> }

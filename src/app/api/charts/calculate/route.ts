@@ -59,6 +59,8 @@ const CalculateChartSchema = z.object({
   intent: z.enum(["onboarding", "birth_time_upgrade"]).optional(),
 });
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   const rateLimited = await enforceRateLimitAsync(req, {
     namespace: "charts_calculate",
