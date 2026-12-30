@@ -72,42 +72,6 @@ export function SoftAuthModal({
     }
   };
 
-  const handleGoogleAuth = async () => {
-    setError("");
-    setLoading(true);
-    try {
-      const supabase = createSupabaseBrowserClient();
-      const { data: userData } = await supabase.auth.getUser();
-
-      if (userData.user) {
-        await claimSession();
-        onContinue(userData.user.email ?? undefined);
-        return;
-      }
-
-      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-        resolvedNextPath
-      )}&session_token=${encodeURIComponent(activeToken)}`;
-
-      const { error: oauthErr } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo },
-      });
-
-      if (oauthErr) {
-        setError(oauthErr.message);
-        setLoading(false);
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to connect Google sign-in right now."
-      );
-      setLoading(false);
-    }
-  };
-
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedEmail = email.trim();
@@ -209,32 +173,8 @@ export function SoftAuthModal({
             "Create a quick private profile so your full 5-module Blueprint stays saved\u2014never shared or sold."}
         </p>
 
-        {/* Google Auth Button */}
-        <button
-          type="button"
-          disabled={loading}
-          onClick={handleGoogleAuth}
-          className="mt-5 flex w-full items-center justify-center gap-2.5 rounded-full border border-[#F5A65B]/25 bg-[#1C130E] py-3.5 px-5 text-[14px] font-semibold text-[#FDF6EE] hover:border-[#FF6B2B]/60 active:scale-[0.98] transition disabled:opacity-60"
-        >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#FDF6EE"
-              d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
-            />
-          </svg>
-          <span>Continue with Google</span>
-        </button>
-
-        <div className="my-4 flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#F5A65B]/15" />
-          <span className="text-[11px] uppercase tracking-[0.14em] text-[#7C6E65]">
-            or
-          </span>
-          <div className="h-px flex-1 bg-[#F5A65B]/15" />
-        </div>
-
         {/* Email Magic Link / OTP Form */}
-        <form onSubmit={handleEmailSubmit} className="space-y-3">
+        <form onSubmit={handleEmailSubmit} className="mt-5 space-y-3">
           <div className="relative">
             <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E7F75]" />
             <input
